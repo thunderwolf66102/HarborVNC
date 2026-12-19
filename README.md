@@ -1,0 +1,71 @@
+# HarborVNC
+
+A portable Windows viewer for direct VNC connections to a Mac, a Linux desktop or an UltraVNC server. No account with a viewer vendor, cloud service, trial, installer or .NET runtime is required.
+
+## Connect to a Mac
+
+1. On the Mac, open **System Settings → General → Sharing**. Turn on **Screen Sharing**, open its information panel and allow the account you'll use. If Remote Management is already enabled, review [Apple's sharing instructions](https://support.apple.com/en-gb/guide/mac-help/mh11848/mac) before changing it.
+2. On Windows, extract the ZIP to a trusted folder and run **HarborVNC.exe**. Use the x64 build on 64-bit Windows or x86 on 32-bit Windows.
+3. Enter the Mac's IP address or resolvable host name. Set **Port** to **5900** unless you've configured another port. Leave **Authentication** on **Auto** and select **Connect**.
+4. For **Mac account**, enter the Mac's short user name and account password. For **Classic VNC password**, enter the separate screen-sharing password. If necessary, enable **VNC viewers may control screen with password** in the Mac's sharing settings and set a unique password there. Avoid reusing your account password. See [Apple's VNC access guidance](https://support.apple.com/guide/remote-desktop/apde0dd523e/mac).
+
+**Use a trusted network or a VPN.** Mac account authentication protects the login exchange, but the desktop and keyboard traffic remain unencrypted. Classic VNC also leaves session traffic unencrypted. Neither method verifies the server's identity. Do not expose port 5900 directly to the internet. For a remote network, connect to the VPN first and use the machine's private address.
+
+## Authentication
+
+Auto reads the server's RFB security offers before asking for credentials. It prefers the first applicable method in this table. The login window shows the chosen method and any other recognized offers. To override the choice, cancel and select a specific method in the connection window.
+
+| Selection | Server configuration | What to enter |
+| --- | --- | --- |
+| UltraVNC SecureVNC | Integrated SecureVNC type 0x73 with a matching local plugin | VNC password or plugin passphrase in printable ASCII |
+| Linux / VeNCrypt | VeNCrypt 0.2 with X509Plain or X509Vnc | Linux account for X509Plain, VNC password for X509Vnc |
+| Mac account | Apple Remote Desktop authentication, type 30 | Mac user name and password, up to 63 UTF-8 bytes each |
+| Classic VNC password | VNC authentication, type 2 | A VNC password of 1–8 printable ASCII characters |
+
+If VeNCrypt lacks a supported certificate mode and the server also advertises classic VNC, Auto offers a fresh classic connection with a warning. It requires explicit confirmation. A rejected login or failed TLS handshake ends the attempt. The viewer never saves credentials or retries a password with a different method.
+
+### Linux
+
+The Linux machine must run a VNC server. For Linux account login, configure [TigerVNC Xvnc](https://tigervnc.org/doc/Xvnc.html) with **X509Plain**, its X.509 certificate and private key, and the appropriate **PlainUsers** and PAM settings. For a separate VNC password over TLS, use **X509Vnc**. A VNC server can share an existing desktop or start a virtual session depending on its configuration. Use its actual TCP port, commonly 5901 for display 1.
+
+The viewer supports TLS 1.2 with ECDHE and AES-GCM. It checks certificate dates and asks you to verify the leaf certificate on each connection. It does not validate a CA chain or hostname. Compare the entire SHA-256 fingerprint using a trusted terminal on the server. Replace the sample file with the server's configured certificate.
+
+```sh
+openssl x509 -in server.crt -noout -fingerprint -sha256
+```
+
+Decline if you cannot verify it. Servers configured for VncAuth alone work with the classic mode. Anonymous TLS, unencrypted Plain, RDP and SSH are unsupported.
+
+### UltraVNC
+
+Enable SecureVNC on the server with VNC password or plugin passphrase authentication. Obtain the plugin from the [official UltraVNC distribution](https://uvnc.com/downloads/ultravnc.html). Put **SecureVNCPlugin64.dsm** for x64 or **SecureVNCPlugin.dsm** for x86 beside HarborVNC.exe. Match the viewer architecture. The DSM is native executable code. Keep both files in a trusted folder and do not use plugins from untrusted sources.
+
+This mode encrypts the session using the plugin. HarborVNC does not independently verify the UltraVNC server identity. The plugin is loaded only for SecureVNC and is distributed separately. Legacy DSM framing, type 0x72, MS-Logon and client certificate setup are unsupported.
+
+## Controls and limits
+
+- Press **F11** to toggle full screen. Close the desktop window to disconnect and return to the connection window.
+- Select **View only** to suppress keyboard and mouse events. **Use Ctrl as Mac Command** sends the Meta keysym for Ctrl. Enable it for Mac shortcuts.
+- The viewer scales the image to fit and supports left, middle and right clicks, dragging, vertical scrolling, common keyboard shortcuts and function keys. Windows-reserved shortcuts stay local. Complex keyboard layouts, dead keys and IME input have limited support.
+- Supported RFB versions are 3.3, 3.7 and 3.8, including Apple's 3.889 greeting. Encodings include Raw, CopyRect and Hextile with DesktopSize and LastRect. The limit is 32 megapixels and 16,384 pixels on either axis. Raw frames can be slow on low-bandwidth links.
+- Clipboard synchronization, file transfer, unauthenticated sessions and proprietary cloud connections are disabled or unsupported.
+
+## Build and verify
+
+Use GNU Make on Linux with a C++17 host compiler, MinGW-w64 GCC/G++ with POSIX threads and windres for each Windows architecture, curl, sha256sum, tar with bzip2 and zip. The first build fetches [Mbed TLS 3.6.8](https://github.com/Mbed-TLS/mbedtls/releases/tag/mbedtls-3.6.8), checks the release SHA-256 and compiles the required modules statically. For an offline build, put the official mbedtls-3.6.8.tar.bz2 in build/ first.
+
+```sh
+make -j4 test
+make -j4 ARCH=x64 package
+make -j4 ARCH=x86 package
+```
+
+The ZIPs are in dist/. Windows builds target the Windows 7 API and PE subsystem 6.01. These builds are unsigned. Test on your intended Windows version before relying on them. The initial x64 validation used Wine and local protocol fixtures. Native Windows 7, 32-bit execution and live Mac, Linux and UltraVNC desktops remain unverified.
+
+For a manual loopback test, install Python 3 with the cryptography package and OpenSSL. Run `python3 tests/server.py` on the viewer machine. Connect to 127.0.0.1 port 5900 with Auto. Follow the terminal prompts, compare the test certificate fingerprint, and use only the printed dummy login. Each session ends after a click and an A keypress. The last case asks for consent to reconnect with classic VNC.
+
+For an integrated plugin test, run `make ARCH=x64 dsm-test`. Place the official x64 DSM in build/x64/ and run plugin_test.exe there under Windows or Wine. It creates client and server plugin instances, checks the handshake and tests encrypted traffic in both directions. Use ARCH=x86 and the x86 plugin for the other build.
+
+## Protocol and dependency references
+
+The implementation follows [RFC 6143](https://www.rfc-editor.org/rfc/rfc6143), the [community RFB extensions](https://github.com/rfbproto/rfbproto/blob/master/rfbproto.rst), [LibVNC's Apple login exchange](https://github.com/LibVNC/libvncserver/blob/master/src/libvncclient/rfbclient.c), and [UltraVNC's integrated plugin ABI](https://github.com/ultravnc/UltraVNC/blob/main/DSMPlugin/DSMPlugin.h) and [viewer handshake](https://github.com/ultravnc/UltraVNC/blob/main/vncviewer/ClientConnection.cpp). Mbed TLS is used under Apache 2.0. Its upstream license text is included in each binary package.

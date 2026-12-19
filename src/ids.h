@@ -1,0 +1,15 @@
+#define MAIN_DIALOG 100
+#define LOGIN_DIALOG 101
+#define HEADER 102
+#define HOST 103
+#define PORT 104
+#define METHOD 105
+#define STATUS_TEXT 106
+#define WATCH 107
+#define USERNAME 108
+#define PASS 109
+#define USER_LABEL 110
+#define PASS_LABEL 111
+#define COMMAND_KEY 112
+#define TARGET_TEXT 113
+#define OTHER_MODES 114

@@ -1,0 +1,7 @@
+/build/
+/dist/
+*.dsm
+*.pkey
+*.pubkey
+*.vnc
+*.ini
