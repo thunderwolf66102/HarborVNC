@@ -41,7 +41,7 @@ $(OUT)/%.o: $(LIB)/.ready | $(OUT)
 	$(CROSS)gcc $(CPPFLAGS) -Os -c $(LIB)/library/$*.c -o $@
 $(OUT)/res.o: src/app.rc src/app.manifest src/ids.h | $(OUT)
 	$(CROSS)windres -Isrc $< $@
-$(APP): $(CORE) $(OUT)/viewer.o $(OUT)/network.o $(OUT)/dsm.o $(OUT)/res.o
+$(APP): $(CORE) $(OUT)/tray.o $(OUT)/viewer.o $(OUT)/network.o $(OUT)/dsm.o $(OUT)/res.o
 	$(CROSS)g++ $(LDFLAGS) -mwindows -municode $^ $(LDLIBS) -o $@
 test:
 	$(MAKE) ARCH=host build/host/tests

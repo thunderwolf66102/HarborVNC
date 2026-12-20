@@ -121,6 +121,7 @@ void macRejection() {
         } catch (const std::runtime_error &e) {
             std::string message = e.what();
             assert(message.find("Mac account login failed") != std::string::npos);
+            assert(message.find("Options") != std::string::npos);
             assert(message.find(classic ? "also offered" : "did not offer") != std::string::npos);
             assert((message.find("Denied") != std::string::npos) == classic);
             assert(message.find(login.password) == std::string::npos);
@@ -133,6 +134,9 @@ void password() {
     Login login;
     login.mode = Mode::Classic;
     login.password = "password";
+    // Independent OpenSSL DES-ECB vector for challenge 00..0f.
+    Bytes expected{0xb8, 0x66, 0x92, 0x41, 0x25, 0xc8, 0xee, 0xbb,
+                   0x9d, 0xeb, 0xc1, 0xdb, 0x61, 0xc5, 0x38, 0xe2};
     for (auto version : {"RFB 003.003\n", "RFB 003.007\n", "RFB 003.008\n"}) {
         Mock io({}, version);
         if (version[10] == '3')
@@ -141,12 +145,19 @@ void password() {
             io.append({1, 2});
         io.challenge();
         authenticate(io, login, negotiate(io, Mode::Auto));
-        // Independent OpenSSL DES-ECB vector for challenge 00..0f.
-        Bytes expected{0xb8, 0x66, 0x92, 0x41, 0x25, 0xc8, 0xee, 0xbb,
-                       0x9d, 0xeb, 0xc1, 0xdb, 0x61, 0xc5, 0x38, 0xe2};
         assert(std::equal(expected.begin(), expected.end(), io.out.end() - 16));
     }
-    login.password = "123456789";
+    for (Mode mode : {Mode::Classic, Mode::X509Vnc}) {
+        Mock io = mode == Mode::X509Vnc ? Mock({1, 19, 0, 2, 0, 1, 0, 0, 1, 5, 1}) : Mock({1, 2});
+        io.challenge();
+        login.mode = mode;
+        login.password = "password-extra";
+        auto selected = negotiate(io, Mode::Auto);
+        size_t offset = io.out.size();
+        authenticate(io, login, selected);
+        assert(Bytes(io.out.begin() + offset, io.out.end()) == expected);
+    }
+    login.password = "invalid\n";
     fails([&] { login.validate(); });
     login.mode = Mode::Mac;
     login.user = std::string(64, 'x');

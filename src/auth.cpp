@@ -28,10 +28,9 @@ void Login::validate() const {
         require(user.size() <= 63 && password.size() <= 63,
                 "Mac credentials must each fit in 63 UTF-8 bytes.");
     } else {
-        require(password.size() <= (mode == Mode::SecureVNC ? 255u : 8u),
-                mode != Mode::SecureVNC ? "VNC passwords are limited to 8 bytes."
-                                        : "Passphrase exceeds 255 bytes.");
-        require(std::all_of(password.begin(), password.end(),
+        auto value = mode == Mode::SecureVNC ? std::string_view(password) : vncPassword();
+        require(value.size() <= 255, "Passphrase exceeds 255 bytes.");
+        require(std::all_of(value.begin(), value.end(),
                             [](unsigned char c) { return c >= 32 && c <= 126; }),
                 "Use printable ASCII for VNC passwords and SecureVNC passphrases.");
     }
@@ -109,8 +108,9 @@ void classic(Wire &io, const Login &login) {
     io.read(challenge, 16);
     Credentials c;
     // VNC uses the opposite bit order within each DES key byte.
-    for (size_t i = 0; i < login.password.size(); ++i) {
-        Byte b = login.password[i];
+    auto password = login.vncPassword();
+    for (size_t i = 0; i < password.size(); ++i) {
+        Byte b = password[i];
         for (int j = 0; j < 8; j++, b >>= 1)
             c.key[i] = Byte((c.key[i] << 1) | (b & 1));
     }
@@ -144,8 +144,8 @@ std::string serverReason(Wire &io) {
     std::string message;
     if (selected.mode == Mode::Mac) {
         message = "Mac account login failed.\n\nCheck the short name (run whoami on the Mac) and "
-                  "Mac login password. In Sharing > Remote Management, check this user's access "
-                  "and Observe and Control permissions.";
+                  "Mac login password. In Sharing > Remote Management, check Observe and Control "
+                  "for this account. If All users is selected, click Options to set permissions.";
         if (std::find(selected.offered.begin(), selected.offered.end(), Mode::Classic) !=
             selected.offered.end())
             message += "\n\nThe Mac also offered Classic VNC password. Select that method manually "

@@ -15,44 +15,50 @@ struct Loopback : Wire {
     }
 };
 
+void roundTrip(Byte mode) {
+    Plugin server, client;
+    auto &peer = server.load();
+    Byte *challenge = nullptr;
+    int length = 0;
+    require(peer.challenge(challenge, length, 0) && length > 0 && length <= 65535,
+            "No server challenge.");
+    Loopback wire;
+    uint16_t size = uint16_t(length);
+    wire.write(&size, 2);
+    wire.write(challenge, length);
+    peer.release(challenge);
+    wire.send({mode});
+    Login login;
+    login.mode = Mode::SecureVNC;
+    login.password = "testonly-extra";
+    auto expected = mode ? login.password : "testonly";
+    client.handshake(wire, login);
+    wire.read(&size, 2);
+    Bytes response(size);
+    wire.read(response.data(), size);
+    bool more = false;
+    require(peer.accept(response.data(), size, 0, more) && !more, "Rejected plugin response.");
+    peer.activate();
+    require(wire.input.size() == 2 + expected.size() &&
+                std::memcmp(wire.input.data() + 2, "testonly", 8) != 0,
+            "Unprotected password.");
+    server.read(wire, &size, 2);
+    require(size == expected.size(), "Bad password length.");
+    Bytes password(size);
+    server.read(wire, password.data(), size);
+    require(!std::memcmp(password.data(), expected.data(), size), "Wrong decrypted password.");
+    Bytes frame(65536, 123), received(frame.size());
+    server.write(wire, frame.data(), int(frame.size()));
+    require(wire.input != frame, "Unprotected framebuffer.");
+    client.read(wire, received.data(), 7);
+    client.read(wire, received.data() + 7, int(frame.size() - 7));
+    require(received == frame, "Bad decrypted frame.");
+}
 int main() {
     try {
         SetDllDirectoryW(L"");
-        Plugin server, client;
-        auto &peer = server.load();
-        Byte *challenge = nullptr;
-        int length = 0;
-        require(peer.challenge(challenge, length, 0) && length > 0 && length <= 65535,
-                "No server challenge.");
-        Loopback wire;
-        uint16_t size = uint16_t(length);
-        wire.write(&size, 2);
-        wire.write(challenge, length);
-        peer.release(challenge);
-        wire.send({0});
-        Login login;
-        login.mode = Mode::SecureVNC;
-        login.password = "testonly";
-        client.handshake(wire, login);
-        wire.read(&size, 2);
-        Bytes response(size);
-        wire.read(response.data(), size);
-        bool more = false;
-        require(peer.accept(response.data(), size, 0, more) && !more, "Rejected plugin response.");
-        peer.activate();
-        require(wire.input.size() == 10 && std::memcmp(wire.input.data() + 2, "testonly", 8) != 0,
-                "Unprotected password.");
-        server.read(wire, &size, 2);
-        require(size == 8, "Bad password length.");
-        char password[8];
-        server.read(wire, password, 8);
-        require(!std::memcmp(password, "testonly", 8), "Wrong decrypted password.");
-        Bytes frame(65536, 123), received(frame.size());
-        server.write(wire, frame.data(), int(frame.size()));
-        require(wire.input != frame, "Unprotected framebuffer.");
-        client.read(wire, received.data(), 7);
-        client.read(wire, received.data() + 7, int(frame.size() - 7));
-        require(received == frame, "Bad decrypted frame.");
+        roundTrip(0);
+        roundTrip(1);
         puts("SecureVNC handshake and bidirectional stream passed.");
     } catch (const std::exception &e) {
         puts(e.what());

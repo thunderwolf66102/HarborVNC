@@ -5,6 +5,7 @@
 #include <mutex>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace rfb {
@@ -22,6 +23,7 @@ struct Login {
     Mode mode = Mode::Auto;
     std::vector<Mode> offered;
     std::string user, password;
+    std::string_view vncPassword() const { return std::string_view(password).substr(0, 8); }
     void clear();
     ~Login() { clear(); }
     void validate() const;

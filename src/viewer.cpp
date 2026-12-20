@@ -1,5 +1,6 @@
 #include "ids.h"
 #include "network.h"
+#include "tray.h"
 #include <commctrl.h>
 #include <map>
 #include <memory>
@@ -103,16 +104,17 @@ INT_PTR CALLBACK signIn(HWND dlg, UINT msg, WPARAM wp, LPARAM lp) {
             SetDlgItemText(dlg, PASS_LABEL, L"&Password / key");
         SetDlgItemText(
             dlg, STATUS_TEXT,
-            m == Mode::Mac ? L"Use your Mac short name (whoami) and login password. Screen and input are "
-                             L"unencrypted. Use a trusted LAN or VPN."
-            : m == Mode::Classic ? L"Use the VNC password (up to 8 ASCII characters). Screen and input "
+            m == Mode::Mac
+                ? L"Use your Mac short name (whoami) and login password. Screen and input are "
+                  L"unencrypted. Use a trusted LAN or VPN."
+            : m == Mode::Classic ? L"Only the first 8 ASCII characters are used. Screen and input "
                                    L"traffic are unencrypted. Use a trusted LAN or VPN."
             : m == Mode::SecureVNC
                 ? L"Enter the UltraVNC password or passphrase. Sign in loads the local SecureVNC "
                   L"plugin. Continue only if you trust the plugin and server."
             : m == Mode::Linux
                 ? L"Sign in with your Linux account. VeNCrypt X509Plain protects this session with TLS."
-                : L"Use the VNC password (up to 8 ASCII characters). VeNCrypt X509Vnc protects this "
+                : L"Only the first 8 ASCII characters are used. VeNCrypt X509Vnc protects this "
                   L"session with TLS.");
         SetFocus(GetDlgItem(dlg, account ? USERNAME : PASS));
         return FALSE;
@@ -176,6 +178,7 @@ void paint(HWND win) {
 }
 void fullscreen(HWND win) {
     if (placement.length) {
+        tray::hide(win);
         SetWindowLongPtr(win, GWL_STYLE, WS_OVERLAPPEDWINDOW | WS_VISIBLE);
         SetWindowPlacement(win, &placement);
         placement.length = 0;
@@ -188,7 +191,7 @@ void fullscreen(HWND win) {
         info.cbSize = sizeof(info);
         GetMonitorInfo(MonitorFromWindow(win, MONITOR_DEFAULTTONEAREST), &info);
         auto r = info.rcMonitor;
-        SetWindowLongPtr(win, GWL_STYLE, WS_POPUP | WS_VISIBLE);
+        SetWindowLongPtr(win, GWL_STYLE, WS_POPUP | WS_VISIBLE | WS_CLIPCHILDREN);
         SetWindowPos(win, HWND_TOP, r.left, r.top, r.right - r.left, r.bottom - r.top,
                      SWP_FRAMECHANGED);
     }
@@ -290,11 +293,33 @@ void mouse(HWND win, UINT msg, WPARAM wp, LPARAM lp) {
 
 LRESULT CALLBACK viewer(HWND win, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
+    case WM_COMMAND:
+        if (!placement.length)
+            break;
+        tray::hide(win);
+        switch (LOWORD(wp)) {
+        case tray::Minimize:
+            ShowWindow(win, SW_MINIMIZE);
+            break;
+        case tray::Restore:
+            fullscreen(win);
+            break;
+        case tray::Disconnect:
+            PostMessage(win, WM_CLOSE, 0, 0);
+            break;
+        }
+        return 0;
+    case WM_ACTIVATE:
+        if (LOWORD(wp) == WA_INACTIVE)
+            tray::hide(win);
+        break;
     case WM_CLOSE:
         session->stop = true;
         ShowWindow(win, SW_HIDE);
         return 0;
     case WM_SIZE:
+        if (HWND panel = GetDlgItem(win, tray::PanelId))
+            DestroyWindow(panel);
         InvalidateRect(win, nullptr, FALSE);
         return 0;
     case WM_ERASEBKGND:
@@ -340,10 +365,23 @@ LRESULT CALLBACK viewer(HWND win, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_RBUTTONDOWN:
     case WM_RBUTTONUP:
     case WM_MOUSEMOVE:
-    case WM_MOUSEWHEEL:
+    case WM_MOUSEWHEEL: {
+        if (placement.length && !buttons) {
+            POINT pt{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+            if (msg == WM_MOUSEWHEEL)
+                ScreenToClient(win, &pt);
+            if (msg == WM_MOUSEMOVE && !(wp & (MK_LBUTTON | MK_MBUTTON | MK_RBUTTON)) &&
+                tray::reveal(win, pt, session->host.c_str()))
+                return 0;
+            if (tray::contains(win, pt))
+                return 0;
+            if (msg == WM_LBUTTONDOWN || msg == WM_MBUTTONDOWN || msg == WM_RBUTTONDOWN)
+                tray::hide(win);
+        }
         if (!viewOnly)
             mouse(win, msg, wp, lp);
         return 0;
+    }
     }
     return DefWindowProc(win, msg, wp, lp);
 }

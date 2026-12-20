@@ -57,13 +57,11 @@ void Plugin::handshake(Wire &raw, const Login &login) {
     Byte mode = raw.u8();
     require(mode <= 1, "This server requires MS-Logon or has no password. Select VNC password "
                        "authentication on the server.");
-    require(mode || login.password.size() <= 8,
-            "The UltraVNC server expects a password of up to 8 bytes.");
+    auto password = mode ? std::string_view(login.password) : login.vncPassword();
     bool valid = false, phrase = false, more = false;
     require(plugin.handle(challenge.data(), size, 0, valid, phrase), "Invalid SecureVNC challenge.");
     if (!valid) {
-        plugin.password(reinterpret_cast<const Byte *>(login.password.data()),
-                        int(login.password.size()));
+        plugin.password(reinterpret_cast<const Byte *>(password.data()), int(password.size()));
         require(plugin.handle(challenge.data(), size, 0, valid, phrase) && valid,
                 "SecureVNC credentials rejected.");
     }
@@ -84,9 +82,9 @@ void Plugin::handshake(Wire &raw, const Login &login) {
     raw.write(&size, 2);
     raw.write(response, length);
     plugin.activate();
-    size = uint16_t(login.password.size());
+    size = uint16_t(password.size());
     write(raw, &size, 2);
-    write(raw, login.password.data(), size);
+    write(raw, password.data(), size);
 }
 
 void Plugin::write(Wire &raw, const void *data, int size) {
