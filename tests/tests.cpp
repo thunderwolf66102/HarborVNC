@@ -1,6 +1,7 @@
 #include "rfb.h"
 #include <cassert>
 #include <iostream>
+#include <mbedtls/dhm.h>
 
 using namespace rfb;
 struct Mock : Wire {
@@ -97,6 +98,37 @@ void negotiation() {
     fails([&] { negotiate(tlsFail, Mode::Auto); });
 }
 
+void macRejection() {
+    const Byte group[] = MBEDTLS_DHM_RFC3526_MODP_2048_P_BIN;
+    for (bool classic : {false, true}) {
+        Mock io({4, 30, 33, 36, Byte(classic ? 2 : 35)}, "RFB 003.889\n");
+        auto selected = negotiate(io, Mode::Auto);
+        assert(selected.mode == Mode::Mac);
+        io.append({0, 2, 1, 0});
+        io.in.insert(io.in.end(), std::begin(group), std::end(group));
+        io.in.resize(io.in.size() + sizeof(group), 0);
+        io.in.back() = 4;
+        io.append({0, 0, 0, 1});
+        if (classic)
+            io.append({0, 0, 0, 6, 'D', 'e', 'n', 'i', 'e', 'd'});
+        Login login;
+        login.mode = Mode::Mac;
+        login.user = "alice";
+        login.password = "fixture";
+        try {
+            authenticate(io, login, selected);
+            assert(false);
+        } catch (const std::runtime_error &e) {
+            std::string message = e.what();
+            assert(message.find("Mac account login failed") != std::string::npos);
+            assert(message.find(classic ? "also offered" : "did not offer") != std::string::npos);
+            assert((message.find("Denied") != std::string::npos) == classic);
+            assert(message.find(login.password) == std::string::npos);
+        }
+        assert(io.out.size() == 13 + 128 + sizeof(group));
+    }
+}
+
 void password() {
     Login login;
     login.mode = Mode::Classic;
@@ -171,6 +203,7 @@ void desktop() {
 
 int main() {
     negotiation();
+    macRejection();
     password();
     desktop();
     std::cout << "Negotiation, authentication, desktop and input tests passed.\n";

@@ -124,7 +124,7 @@ void classic(Wire &io, const Login &login) {
     io.write(response, 16);
 }
 
-void rejected(Wire &io) {
+std::string serverReason(Wire &io) {
     auto size = io.u32();
     require(size <= 4096, "Server refused the connection.");
     std::string reason(size, ' ');
@@ -133,7 +133,41 @@ void rejected(Wire &io) {
     for (char &c : reason)
         if (c < 32 || c > 126)
             c = ' ';
-    throw std::runtime_error("Server refused the connection. " + reason.substr(0, 256));
+    return reason.substr(0, 256);
+}
+
+[[noreturn]] void rejected(Wire &io) {
+    throw std::runtime_error("Server refused the connection. " + serverReason(io));
+}
+
+[[noreturn]] void loginRejected(Wire &io, const Negotiated &selected) {
+    std::string message;
+    if (selected.mode == Mode::Mac) {
+        message = "Mac account login failed.\n\nCheck the short name (run whoami on the Mac) and "
+                  "Mac login password. In Sharing > Remote Management, check this user's access "
+                  "and Observe and Control permissions.";
+        if (std::find(selected.offered.begin(), selected.offered.end(), Mode::Classic) !=
+            selected.offered.end())
+            message += "\n\nThe Mac also offered Classic VNC password. Select that method manually "
+                       "to use the separate VNC password on a trusted LAN or VPN.";
+        else
+            message += "\n\nThe Mac did not offer Classic VNC password.";
+    } else if (selected.mode == Mode::Classic || selected.mode == Mode::X509Vnc) {
+        message = "VNC password login failed. Check the separate VNC password configured on the "
+                  "server. On a Mac, this is set under 'VNC viewers may control screen with password'.";
+    } else {
+        message = "Authentication failed. Check the selected mode and credentials.";
+    }
+    if (selected.minor == 8) {
+        // Some servers close immediately after the failure status. Keep the diagnosis.
+        try {
+            auto reason = serverReason(io);
+            if (!reason.empty())
+                message += "\n\nServer message: " + reason;
+        } catch (const std::runtime_error &) {
+        }
+    }
+    throw std::runtime_error(message);
 }
 } // namespace
 
@@ -235,8 +269,7 @@ void authenticate(Wire &io, const Login &login, const Negotiated &selected) {
     auto result = io.u32();
     if (result == 0xffffffff)
         throw std::runtime_error("Additional authentication such as MS-Logon is unsupported.");
-    if (result && selected.minor == 8)
-        rejected(io);
-    require(!result, "Authentication failed. Check the selected mode and credentials.");
+    if (result)
+        loginRejected(io, selected);
 }
 } // namespace rfb

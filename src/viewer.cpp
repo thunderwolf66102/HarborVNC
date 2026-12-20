@@ -103,7 +103,7 @@ INT_PTR CALLBACK signIn(HWND dlg, UINT msg, WPARAM wp, LPARAM lp) {
             SetDlgItemText(dlg, PASS_LABEL, L"&Password / key");
         SetDlgItemText(
             dlg, STATUS_TEXT,
-            m == Mode::Mac ? L"Use your Mac account name and password. Screen and input traffic are "
+            m == Mode::Mac ? L"Use your Mac short name (whoami) and login password. Screen and input are "
                              L"unencrypted. Use a trusted LAN or VPN."
             : m == Mode::Classic ? L"Use the VNC password (up to 8 ASCII characters). Screen and input "
                                    L"traffic are unencrypted. Use a trusted LAN or VPN."
