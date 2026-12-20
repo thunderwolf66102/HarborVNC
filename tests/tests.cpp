@@ -1,4 +1,5 @@
 #include "rfb.h"
+#include "history.h"
 #include <cassert>
 #include <iostream>
 #include <mbedtls/dhm.h>
@@ -212,10 +213,42 @@ void desktop() {
     assert(pointer(1, 1025, 259) == Bytes({5, 1, 4, 1, 1, 3}));
 }
 
+void connectionHistory() {
+    history::Recent recent;
+    assert(recent.list().empty());
+    for (int port = 5900; port < 5909; ++port)
+        recent.remember({L"workstation", std::to_wstring(port)});
+    assert(recent.list().size() == 8);
+    assert(recent.list().back().port == L"5901");
+    recent.remember({L"WORKSTATION", L"5903"});
+    assert(recent.list().front().port == L"5903");
+    assert(recent.list()[1].port == L"5908");
+    assert(recent.list().back().port == L"5901");
+    recent.remember({L"2001:db8::1", L"65535"});
+    recent.remember({L"192.0.2.10", L"5903"});
+    assert(recent.list().size() == 8);
+    assert(recent.list()[2].host == L"WORKSTATION");
+    history::Recent restored;
+    auto data = recent.encode();
+    assert(data.back() == 0 && data[data.size() - 2] == 0);
+    restored.decode(data);
+    assert(restored.encode() == data);
+    assert(restored.list()[1].host == L"2001:db8::1");
+    assert(restored.list()[1].port == L"65535");
+
+    using namespace std::string_literals;
+    restored.decode(L"bad\0host\t0\0host\t65536\0\t22\0host\t59x\0desk\t05901\0incomplete"s);
+    assert(restored.list().size() == 1);
+    assert(restored.list().front().host == L"desk" && restored.list().front().port == L"5901");
+    restored.decode(L"");
+    assert(restored.list().empty());
+}
+
 int main() {
+    connectionHistory();
     negotiation();
     macRejection();
     password();
     desktop();
-    std::cout << "Negotiation, authentication, desktop and input tests passed.\n";
+    std::cout << "History, negotiation, authentication, desktop and input tests passed.\n";
 }

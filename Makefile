@@ -18,7 +18,7 @@ CXXFLAGS = -std=c++17 -O2 -Wall -Wextra -Wpedantic
 ifneq ($(ARCH),host)
 CPPFLAGS += -D_WIN32_WINNT=0x0601 -DWINVER=0x0601 -DUNICODE -D_UNICODE -DNOMINMAX
 LDFLAGS = -static -s -Wl,--nxcompat,--dynamicbase,--major-subsystem-version,6,--minor-subsystem-version,1
-LDLIBS = -lws2_32 -lbcrypt -lgdi32 -lcomctl32
+LDLIBS = -lws2_32 -lbcrypt -lgdi32 -lcomctl32 -ladvapi32
 endif
 APP = $(OUT)/HarborVNC.exe
 .PHONY: all test package dsm-test
@@ -41,12 +41,12 @@ $(OUT)/%.o: $(LIB)/.ready | $(OUT)
 	$(CROSS)gcc $(CPPFLAGS) -Os -c $(LIB)/library/$*.c -o $@
 $(OUT)/res.o: src/app.rc src/app.manifest src/ids.h | $(OUT)
 	$(CROSS)windres -Isrc $< $@
-$(APP): $(CORE) $(OUT)/tray.o $(OUT)/viewer.o $(OUT)/network.o $(OUT)/dsm.o $(OUT)/res.o
+$(APP): $(CORE) $(OUT)/history.o $(OUT)/tray.o $(OUT)/viewer.o $(OUT)/network.o $(OUT)/dsm.o $(OUT)/res.o
 	$(CROSS)g++ $(LDFLAGS) -mwindows -municode $^ $(LDLIBS) -o $@
 test:
 	$(MAKE) ARCH=host build/host/tests
 	build/host/tests
-$(OUT)/tests: $(CORE) $(OUT)/tests.o
+$(OUT)/tests: $(CORE) $(OUT)/history.o $(OUT)/tests.o
 	g++ $^ -o $@
 dsm-test: $(OUT)/plugin_test.exe
 $(OUT)/plugin_test.exe: $(CORE) $(OUT)/dsm.o $(OUT)/plugin_test.o

@@ -20,6 +20,14 @@ Save the settings with **Done**.
 
 **Use a trusted network or a VPN.** Mac account authentication protects the login exchange, but the desktop and keyboard traffic remain unencrypted. Classic VNC also leaves session traffic unencrypted. Neither method verifies the server's identity. Do not expose port 5900 directly to the internet. For a remote network, connect to the VPN first and use the machine's private address.
 
+## Recent connections
+
+Open the dropdown in **Computer name or IP address** to see the eight most recent successful connections. Select a row to fill in the host and port, or type a new address. You can edit either field before connecting.
+
+Reconnecting moves that host and port to the top. Different ports on the same host get separate entries. Failed and canceled attempts leave the list unchanged.
+
+HarborVNC saves only the host and port in the current Windows user's registry under `HKEY_CURRENT_USER\Software\HarborVNC`, in the `RecentConnections` value. Usernames and passwords are never saved.
+
 ## Authentication
 
 Auto reads the server's RFB security offers before asking for credentials. It prefers the first applicable method in this table. The login window shows the chosen method and any other recognized offers. To override the choice, cancel and select a specific method in the connection window.

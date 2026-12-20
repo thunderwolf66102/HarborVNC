@@ -1,4 +1,5 @@
 #include "ids.h"
+#include "history.h"
 #include "network.h"
 #include "tray.h"
 #include <commctrl.h>
@@ -388,23 +389,59 @@ LRESULT CALLBACK viewer(HWND win, UINT msg, WPARAM wp, LPARAM lp) {
 } // namespace
 
 namespace {
+history::Recent recent;
+bool historySaved = true;
+
+void populateHistory(HWND dlg) {
+    HWND combo = GetDlgItem(dlg, HOST);
+    SendMessage(combo, CB_RESETCONTENT, 0, 0);
+    for (const auto &e : recent.list())
+        SendMessage(combo, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(e.host.c_str()));
+}
+
+void drawEndpoint(const DRAWITEMSTRUCT &item) {
+    bool selected = item.itemState & ODS_SELECTED;
+    HDC dc = item.hDC;
+    RECT r = item.rcItem;
+    FillRect(dc, &r, GetSysColorBrush(selected ? COLOR_HIGHLIGHT : COLOR_WINDOW));
+    if (item.itemID >= recent.list().size())
+        return;
+    const auto &e = recent.list()[item.itemID];
+    int saved = SaveDC(dc);
+    SetBkMode(dc, TRANSPARENT);
+    SetTextColor(dc, GetSysColor(selected ? COLOR_HIGHLIGHTTEXT : COLOR_WINDOWTEXT));
+    int pad = (r.bottom - r.top) / 3;
+    InflateRect(&r, -pad, 0);
+    constexpr UINT flags = DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX;
+    DrawText(dc, e.port.c_str(), -1, &r, flags | DT_RIGHT);
+    SIZE digits{};
+    GetTextExtentPoint32(dc, L"00000", 5, &digits);
+    r.right -= digits.cx + pad;
+    DrawText(dc, e.host.c_str(), -1, &r, flags | DT_END_ELLIPSIS);
+    RestoreDC(dc, saved);
+}
+
 void idle(HWND dlg) {
     for (int id : {HOST, PORT, METHOD, WATCH, COMMAND_KEY, IDOK})
         EnableWindow(GetDlgItem(dlg, id), TRUE);
     SetDlgItemText(dlg, IDCANCEL, L"Cancel");
-    SetDlgItemText(dlg, STATUS_TEXT,
-                   L"Auto checks the server before asking for credentials. Passwords are never saved.");
+    SetDlgItemText(
+        dlg, STATUS_TEXT,
+        historySaved
+            ? L"Auto checks the server before asking for credentials. Passwords are never saved."
+            : L"Could not save connection history. Recent connections are available until you close "
+              L"HarborVNC.");
     SetFocus(GetDlgItem(dlg, HOST));
 }
 void connectTo(HWND dlg) {
     if (session)
         return;
-    auto host = field(dlg, HOST), port = field(dlg, PORT);
+    auto host = field(dlg, HOST);
     BOOL valid = FALSE;
     auto number = GetDlgItemInt(dlg, PORT, &valid, FALSE);
     if (host.size() > 2 && host.front() == L'[' && host.back() == L']')
         host = host.substr(1, host.size() - 2);
-    if (host.empty() || host.find_first_of(L" /\\\t") != std::wstring::npos || !valid || !number ||
+    if (host.empty() || host.find_first_of(L" /\\\t\r\n@") != std::wstring::npos || !valid || !number ||
         number > 65535) {
         MessageBox(dlg, L"Enter a computer name or IP address and a port from 1 to 65535.",
                    L"HarborVNC", MB_ICONWARNING);
@@ -412,7 +449,7 @@ void connectTo(HWND dlg) {
     }
     session = std::make_unique<Session>();
     session->host = host;
-    session->port = port;
+    session->port = std::to_wstring(number);
     session->owner = dlg;
     session->mode = Mode(SendDlgItemMessage(dlg, METHOD, CB_GETCURSEL, 0, 0));
     viewOnly = IsDlgButtonChecked(dlg, WATCH) == BST_CHECKED;
@@ -435,7 +472,10 @@ INT_PTR CALLBACK launch(HWND dlg, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
     case WM_INITDIALOG:
         SetDlgItemText(dlg, PORT, L"5900");
-        SendDlgItemMessage(dlg, HOST, EM_SETLIMITTEXT, 253, 0);
+        SendDlgItemMessage(dlg, HOST, CB_LIMITTEXT, history::maxHost, 0);
+        SendDlgItemMessage(dlg, HOST, CB_SETMINVISIBLE, history::limit, 0);
+        history::load(recent);
+        populateHistory(dlg);
         SendDlgItemMessage(dlg, PORT, EM_SETLIMITTEXT, 5, 0);
         for (auto m : {Mode::Auto, Mode::Mac, Mode::Classic, Mode::SecureVNC, Mode::Linux})
             SendDlgItemMessage(dlg, METHOD, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(method(m)));
@@ -443,9 +483,26 @@ INT_PTR CALLBACK launch(HWND dlg, UINT msg, WPARAM wp, LPARAM lp) {
         idle(dlg);
         return FALSE;
     case WM_DRAWITEM:
-        heading(reinterpret_cast<DRAWITEMSTRUCT *>(lp), L"HarborVNC");
+        if (wp == HOST)
+            drawEndpoint(*reinterpret_cast<DRAWITEMSTRUCT *>(lp));
+        else if (wp == HEADER)
+            heading(reinterpret_cast<DRAWITEMSTRUCT *>(lp), L"HarborVNC");
+        else
+            return FALSE;
         return TRUE;
     case WM_COMMAND:
+        if (LOWORD(wp) == HOST) {
+            // Only commit a highlighted port when the dropdown is accepted. Arrow
+            // keys also change selection while the dropdown is closed.
+            if (HIWORD(wp) == CBN_SELENDOK ||
+                (HIWORD(wp) == CBN_SELCHANGE &&
+                 !SendDlgItemMessage(dlg, HOST, CB_GETDROPPEDSTATE, 0, 0))) {
+                auto index = size_t(SendDlgItemMessage(dlg, HOST, CB_GETCURSEL, 0, 0));
+                if (index < recent.list().size())
+                    SetDlgItemText(dlg, PORT, recent.list()[index].port.c_str());
+            }
+            return TRUE;
+        }
         if (LOWORD(wp) == IDOK) {
             connectTo(dlg);
             return TRUE;
@@ -506,6 +563,13 @@ INT_PTR CALLBACK launch(HWND dlg, UINT msg, WPARAM wp, LPARAM lp) {
             MessageBox(dlg, L"Could not open the desktop window.", L"HarborVNC", MB_ICONERROR);
         } else {
             ShowWindow(dlg, SW_HIDE);
+            if (historySaved)
+                history::load(recent);
+            recent.remember({session->host, session->port});
+            historySaved = history::save(recent);
+            populateHistory(dlg);
+            SendDlgItemMessage(dlg, HOST, CB_SETCURSEL, 0, 0);
+            SetDlgItemText(dlg, PORT, session->port.c_str());
             ShowWindow(desktop, SW_SHOWMAXIMIZED);
             SetFocus(desktop);
         }
